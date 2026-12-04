@@ -95,7 +95,6 @@ public class CartService {
         // Nếu totalQuantity là null (giỏ hàng trống) thì trả về 0, ngược lại trả về giá trị thực
         return totalQuantity != null ? totalQuantity : 0L;
     }
-
     // Chuyển giỏ hàng từ session sang user (sau khi đăng nhập)
     public void mergeCart(String sessionId, User user) {
         List<CartItem> sessionItems = cartItemRepository.findBySessionId(sessionId);
@@ -112,5 +111,16 @@ public class CartService {
                 cartItemRepository.save(item);
             }
         }
+    }
+
+    // Selected cart lines that belong to this user (ownership is enforced in the query)
+    public List<CartItem> getSelectedCartItems(User user, List<Long> cartItemIds) {
+        if (user == null || cartItemIds == null || cartItemIds.isEmpty()) return List.of();
+        return cartItemRepository.findByIdInAndUserId(cartItemIds, user.getId());
+    }
+
+    // Remove only the cart lines that were ordered
+    public void removeItems(List<CartItem> items) {
+        cartItemRepository.deleteAll(items);
     }
 }

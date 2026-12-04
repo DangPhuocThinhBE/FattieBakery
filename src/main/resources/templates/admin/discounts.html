@@ -40,6 +40,10 @@
 <div class="main-content">
     <div class="topbar"><h5 class="mb-0 fw-bold text-uppercase" style="color:var(--logo-red);"> ƯU ĐÃI TIỆC TRÀ</h5></div>
 
+    <!-- Flash messages from toggle / delete / successful save -->
+    <div class="alert alert-success rounded-0" th:if="${success}" th:text="${success}"></div>
+    <div class="alert alert-danger rounded-0" th:if="${error}" th:text="${error}"></div>
+
     <div class="row g-4">
         <!-- FORM THÊM / SỬA MÃ GIẢM GIÁ -->
         <div class="col-md-4">
@@ -48,9 +52,15 @@
                 <form th:action="@{/admin/discounts/save}" th:object="${discount}" method="post" id="discountForm">
                     <input type="hidden" th:field="*{id}" id="discountId"/>
 
+                    <!-- Errors that belong to the whole form (business rules) -->
+                    <div class="alert alert-danger rounded-0 py-2 small" th:if="${#fields.hasGlobalErrors()}">
+                        <div th:each="e : ${#fields.globalErrors()}" th:text="${e}"></div>
+                    </div>
+
                     <div class="mb-3">
                         <label class="form-label small fw-bold">Mã Ưu Đãi</label>
                         <input type="text" class="form-control" th:field="*{code}" id="discountCode" required style="text-transform:uppercase;"/>
+                        <div class="text-danger small" th:if="${#fields.hasErrors('code')}" th:errors="*{code}"></div>
                     </div>
 
                     <div class="mb-3">
@@ -59,27 +69,47 @@
                             <option value="PERCENTAGE">Phần trăm (%)</option>
                             <option value="FIXED_AMOUNT">Số tiền (đ)</option>
                         </select>
+                        <div class="text-danger small" th:if="${#fields.hasErrors('discountType')}" th:errors="*{discountType}"></div>
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label small fw-bold">Giá Trị</label>
                         <input type="number" step="0.01" class="form-control" th:field="*{discountValue}" id="discountValue" required/>
+                        <div class="text-danger small" th:if="${#fields.hasErrors('discountValue')}" th:errors="*{discountValue}"></div>
                     </div>
 
-                    <!-- Bổ sung input Thời gian bắt đầu -->
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">Đơn hàng tối thiểu (đ)</label>
+                        <input type="number" min="0" step="1000" class="form-control" th:field="*{minimumOrderAmount}" id="discountMin"/>
+                        <div class="form-text text-muted" style="font-size: 0.75rem;">Để trống nếu không yêu cầu mức tối thiểu.</div>
+                        <div class="text-danger small" th:if="${#fields.hasErrors('minimumOrderAmount')}" th:errors="*{minimumOrderAmount}"></div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">Số lượt dùng tối đa</label>
+                        <input type="number" min="1" step="1" class="form-control" th:field="*{maxUsageCount}" id="discountMax"/>
+                        <div class="form-text text-muted" style="font-size: 0.75rem;">Để trống nếu không giới hạn.</div>
+                        <div class="text-danger small" th:if="${#fields.hasErrors('maxUsageCount')}" th:errors="*{maxUsageCount}"></div>
+                    </div>
+
                     <div class="mb-3">
                         <label class="form-label small fw-bold">Thời gian bắt đầu</label>
                         <input type="datetime-local" class="form-control" th:field="*{startDate}" id="discountStartDate"/>
                     </div>
 
-                    <!-- Bổ sung input Thời gian kết thúc -->
                     <div class="mb-3">
                         <label class="form-label small fw-bold">Thời gian kết thúc (Hạn dùng)</label>
                         <input type="datetime-local" class="form-control" th:field="*{endDate}" id="discountEndDate"/>
                         <div class="form-text text-muted" style="font-size: 0.75rem;">Để trống nếu muốn mã có hiệu lực vô thời hạn.</div>
                     </div>
 
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" th:field="*{active}" id="discountActive"/>
+                        <label class="form-check-label small fw-bold" for="discountActive">Đang kích hoạt</label>
+                    </div>
+
                     <button type="submit" class="btn btn-bakery w-100 py-2">Lưu Mã Ưu Đãi</button>
+                    <a href="/admin/discounts" id="cancelEdit" class="btn btn-outline-secondary rounded-0 w-100 mt-2 d-none">Hủy chỉnh sửa</a>
                 </form>
             </div>
         </div>
@@ -93,43 +123,69 @@
                         <tr>
                             <th>Mã</th>
                             <th>Giảm</th>
+                            <th>Tối thiểu</th>
+                            <th>Đã dùng</th>
                             <th>Hạn dùng</th>
                             <th>Trạng thái</th>
                             <th>Thao tác</th>
                         </tr>
                         </thead>
                         <tbody>
-                        <tr th:each="d : ${discounts}">
+                        <tr th:each="d : ${discounts}"
+                            th:with="used=${d.currentUsageCount != null ? d.currentUsageCount : 0},
+                                     isActive=${d.active != false}">
                             <td class="align-middle"><span class="code-badge" th:text="${d.code}"></span></td>
-                            <td class="align-middle fw-bold" th:text="${d.discountType == 'PERCENTAGE' ? d.discountValue + '%' : #numbers.formatDecimal(d.discountValue,0,'COMMA',0,'POINT') + 'đ'}"></td>
-                            <td class="align-middle small" th:text="${d.endDate != null ? #temporals.format(d.endDate, 'dd/MM/yyyy HH:mm') : 'Vô thời hạn'}"></td>
+                            <td class="align-middle fw-bold"
+                                th:text="${d.discountType.name() == 'PERCENTAGE' ? d.discountValue.stripTrailingZeros().toPlainString() + '%' : #numbers.formatDecimal(d.discountValue,0,'COMMA',0,'POINT') + 'đ'}"></td>
+                            <td class="align-middle small"
+                                th:text="${d.minimumOrderAmount != null ? #numbers.formatDecimal(d.minimumOrderAmount,0,'COMMA',0,'POINT') + 'đ' : '—'}"></td>
+                            <td class="align-middle small"
+                                th:text="${used + ' / ' + (d.maxUsageCount != null ? d.maxUsageCount : '∞')}"></td>
+                            <td class="align-middle small"
+                                th:text="${d.endDate != null ? #temporals.format(d.endDate, 'dd/MM/yyyy HH:mm') : 'Vô thời hạn'}"></td>
                             <td class="align-middle">
-                                <span th:class="${d.active ? 'badge bg-success' : 'badge bg-secondary'}" th:text="${d.active ? 'Đang chạy' : 'Đã ẩn'}"></span>
+                                <span th:if="${!isActive}" class="badge bg-secondary">Đã tắt</span>
+                                <span th:if="${isActive and d.maxUsageCount != null and used >= d.maxUsageCount}" class="badge bg-warning text-dark">Hết lượt</span>
+                                <span th:if="${isActive and !(d.maxUsageCount != null and used >= d.maxUsageCount)}" class="badge bg-success">Đang chạy</span>
                             </td>
-                            <td class="align-middle">
-                                <!-- Nút Chỉnh sửa -->
-                                <button type="button" class="btn btn-sm btn-outline-dark rounded-0 me-1"
+                            <td class="align-middle text-nowrap">
+                                <!-- Sửa -->
+                                <button type="button" class="btn btn-sm btn-outline-dark rounded-0 me-1" title="Chỉnh sửa"
                                         th:data-id="${d.id}"
                                         th:data-code="${d.code}"
-                                        th:data-type="${d.discountType}"
+                                        th:data-type="${d.discountType.name()}"
                                         th:data-value="${d.discountValue}"
+                                        th:data-min="${d.minimumOrderAmount}"
+                                        th:data-max="${d.maxUsageCount}"
+                                        th:data-active="${isActive}"
                                         th:data-start="${d.startDate != null ? #temporals.format(d.startDate, 'yyyy-MM-dd') + 'T' + #temporals.format(d.startDate, 'HH:mm') : ''}"
                                         th:data-end="${d.endDate != null ? #temporals.format(d.endDate, 'yyyy-MM-dd') + 'T' + #temporals.format(d.endDate, 'HH:mm') : ''}"
                                         onclick="handleEdit(this)">
                                     <i class="fas fa-edit"></i>
                                 </button>
 
-                                <!-- Nút Xóa (Dùng form POST có hỏi xác nhận) -->
-                                <form th:action="@{/admin/discounts/delete/{id}(id=${d.id})}" method="post" class="d-inline" onsubmit="return confirm('Bạn có chắc chắn muốn xóa mã ưu đãi này không?');">
-                                    <button type="submit" class="btn btn-sm btn-outline-danger rounded-0">
+                                <!-- Bật / tắt -->
+                                <form th:action="@{/admin/discounts/toggle/{id}(id=${d.id})}" method="post" class="d-inline">
+                                    <button type="submit" class="btn btn-sm rounded-0 me-1"
+                                            th:classappend="${isActive} ? 'btn-outline-warning' : 'btn-outline-success'"
+                                            th:title="${isActive} ? 'Tắt mã' : 'Bật mã'">
+                                        <i class="fas fa-power-off"></i>
+                                    </button>
+                                </form>
+
+                                <!-- Xóa (chỉ khi chưa từng được dùng; server cũng kiểm tra lại) -->
+                                <form th:action="@{/admin/discounts/delete/{id}(id=${d.id})}" method="post" class="d-inline"
+                                      onsubmit="return confirm('Bạn có chắc chắn muốn xóa mã ưu đãi này không?');">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger rounded-0"
+                                            th:disabled="${used > 0}"
+                                            th:title="${used > 0} ? 'Mã đã được dùng, hãy tắt mã thay vì xóa' : 'Xóa mã'">
                                         <i class="fas fa-trash-alt"></i>
                                     </button>
                                 </form>
                             </td>
                         </tr>
-                        <!-- Thông báo nếu danh sách trống -->
                         <tr th:if="${discounts.isEmpty()}">
-                            <td colspan="5" class="text-center py-4">Chưa có mã ưu đãi nào được tạo.</td>
+                            <td colspan="7" class="text-center py-4">Chưa có mã ưu đãi nào được tạo.</td>
                         </tr>
                         </tbody>
                     </table>
@@ -140,16 +196,32 @@
 </div>
 
 <script>
+    function setEditMode() {
+        document.getElementById('formTitle').innerHTML =
+            '<i class="fas fa-edit me-2" style="color:#8B3238;"></i>Chỉnh sửa mã';
+        document.getElementById('cancelEdit').classList.remove('d-none');
+    }
+
     function handleEdit(btn) {
-        document.getElementById('formTitle').innerHTML = '<i class="fas fa-edit me-2" style="color:#8B3238;"></i>Chỉnh sửa mã';
+        setEditMode();
         document.getElementById('discountId').value = btn.getAttribute('data-id');
         document.getElementById('discountCode').value = btn.getAttribute('data-code');
         document.getElementById('discountType').value = btn.getAttribute('data-type');
         document.getElementById('discountValue').value = btn.getAttribute('data-value');
+        document.getElementById('discountMin').value = btn.getAttribute('data-min') || '';
+        document.getElementById('discountMax').value = btn.getAttribute('data-max') || '';
+        document.getElementById('discountActive').checked = btn.getAttribute('data-active') === 'true';
         document.getElementById('discountStartDate').value = btn.getAttribute('data-start') || '';
         document.getElementById('discountEndDate').value = btn.getAttribute('data-end') || '';
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+
+    // If the page was re-rendered after a validation error while editing, stay in edit mode.
+    document.addEventListener('DOMContentLoaded', function () {
+        if (document.getElementById('discountId').value) {
+            setEditMode();
+        }
+    });
 </script>
 </body>
 </html>
