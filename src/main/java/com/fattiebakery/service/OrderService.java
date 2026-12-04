@@ -1,5 +1,6 @@
 package com.fattiebakery.service;
 
+import com.fattiebakery.exception.OrderException;
 import com.fattiebakery.model.*;
 import com.fattiebakery.repository.OrderRepository;
 import com.fattiebakery.repository.ProductRepository;
@@ -22,23 +23,52 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final CartService cartService;
+    private final DiscountCodeService discountCodeService;
 
     public OrderService(OrderRepository orderRepository,
                         ProductRepository productRepository,
-                        CartService cartService) {
+                        CartService cartService,
+                        DiscountCodeService discountCodeService) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.cartService = cartService;
+        this.discountCodeService = discountCodeService;
     }
 
-    // ==================== XỬ LÝ ĐƠN HÀNG ====================
+    // ==================== PLACE ORDER ====================
 
-    public Order createOrder(List<CartItem> cartItems, String customerName, String customerEmail,
-                             String customerPhone, String shippingAddress, String discountCodeStr,
-                             Order.PaymentMethod paymentMethod, String notes, User user) {
+    /**
+     * Everything below runs in ONE transaction: stock, discount usage, the order itself and
+     * the removal of the ordered cart lines either all succeed or all roll back.
+     *
+     * The browser only tells us WHICH cart lines (ids) and WHICH code. Prices, totals and the
+     * discount are always recomputed here from the database.
+     */
+    public Order createOrder(User user, List<Long> cartItemIds,
+                             String customerName, String customerEmail, String customerPhone,
+                             String shippingAddress, String discountCodeStr,
+                             Order.PaymentMethod paymentMethod, String notes) {
 
+        // 1. Load the selected lines from the DB, only the ones that belong to this user.
+        List<CartItem> cartItems = cartService.getSelectedCartItems(user, cartItemIds);
+        if (cartItems.isEmpty()) {
+            throw new OrderException("Không tìm thấy sản phẩm nào trong giỏ hàng để đặt.");
+        }
+
+        // 2. Total from current DB prices.
         BigDecimal totalAmount = cartService.getCartTotal(cartItems);
 
+        // 3. Discount: validated and consumed atomically (throws InvalidDiscountException).
+        BigDecimal discountAmount = BigDecimal.ZERO;
+        DiscountCode appliedCode = null;
+        if (discountCodeStr != null && !discountCodeStr.isBlank()) {
+            DiscountResult result = discountCodeService.redeem(discountCodeStr, totalAmount);
+            discountAmount = result.discountAmount();
+            appliedCode = result.code();
+        }
+        BigDecimal finalAmount = totalAmount.subtract(discountAmount);
+
+        // 4. Build the order.
         Order order = new Order();
         order.setOrderCode("FT" + System.currentTimeMillis());
         order.setUser(user);
@@ -47,19 +77,22 @@ public class OrderService {
         order.setCustomerPhone(customerPhone);
         order.setShippingAddress(shippingAddress);
         order.setTotalAmount(totalAmount);
-        order.setDiscountAmount(BigDecimal.ZERO);
-        order.setFinalAmount(totalAmount);
+        order.setDiscountAmount(discountAmount);
+        order.setDiscountCode(appliedCode);
+        order.setFinalAmount(finalAmount);
         order.setStatus(Order.OrderStatus.PENDING);
         order.setPaymentMethod(paymentMethod);
         order.setNotes(notes);
         order.setCreatedAt(LocalDateTime.now());
         order.setUpdatedAt(LocalDateTime.now());
 
+        // 5. Order lines + stock (stock handling is reworked in the next phase).
         List<OrderItem> items = new ArrayList<>();
         for (CartItem ci : cartItems) {
             Product p = ci.getProduct();
             if (p.getStockQuantity() < ci.getQuantity()) {
-                throw new RuntimeException("Sản phẩm " + p.getName() + " không đủ hàng!");
+                // Rolls back everything above, including the consumed discount usage.
+                throw new OrderException("Sản phẩm " + p.getName() + " không đủ hàng!");
             }
 
             p.setStockQuantity(p.getStockQuantity() - ci.getQuantity());
@@ -76,12 +109,15 @@ public class OrderService {
             items.add(oi);
         }
         order.setOrderItems(items);
-        return orderRepository.save(order);
+        Order saved = orderRepository.save(order);
+
+        // 6. Remove only the ordered lines, in the same transaction as the order.
+        cartService.removeItems(cartItems);
+        return saved;
     }
 
-    // ==================== ADMIN & DASHBOARD ====================
+    // ==================== ADMIN & DASHBOARD (unchanged) ====================
 
-    // Đã đổi lại thứ tự tham số khớp với Controller: (keyword, statusStr, page, size)
     public Page<Order> adminSearchOrders(String keyword, String statusStr, int page, int size) {
         Pageable pageable = PageRequest.of(page, size);
         Order.OrderStatus status = null;
@@ -108,7 +144,6 @@ public class OrderService {
         orderRepository.save(order);
     }
 
-    // Bổ sung hàm save tổng quát nếu cần dùng ở AdminController
     public Order save(Order order) {
         return orderRepository.save(order);
     }

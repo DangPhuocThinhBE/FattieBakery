@@ -1,7 +1,5 @@
 package com.fattiebakery.controller;
 
-import com.cloudinary.Cloudinary;
-import com.cloudinary.utils.ObjectUtils;
 import com.fattiebakery.model.*;
 import com.fattiebakery.service.*;
 import lombok.Getter;
@@ -19,8 +17,6 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Map;
 
 @Controller
@@ -246,36 +242,5 @@ public class AdminController {
 
         model.addAttribute("stats", stats);
         return "admin/statistics";
-    }
-
-    // ==================== DISCOUNTS ====================
-    /*@GetMapping("/discounts")
-    public String viewDiscountsPage(Model model) {
-        model.addAttribute("discounts", discountCodeService.getAllDiscountCodes());
-        model.addAttribute("discount", new DiscountCode());
-        return "admin/discounts";
-    }
-
-    @PostMapping("/discounts/save")
-    public String saveDiscount(@ModelAttribute("discount") DiscountCode discountCode, RedirectAttributes ra) {
-        try {
-            discountCodeService.save(discountCode);
-            ra.addFlashAttribute("success", "Lưu mã ưu đãi thành công!");
-        } catch (Exception e) {
-            ra.addFlashAttribute("error", "Lỗi lưu mã: " + e.getMessage());
-        }
-        return "redirect:/admin/discounts";
-    }*/
-
-    // THÊM HÀM XÓA NÀY ĐỂ KHẮC PHỤC LỖI 404:
-    @PostMapping("/discounts/delete/{id}")
-    public String deleteDiscount(@PathVariable("id") Long id, RedirectAttributes ra) {
-        try {
-            discountCodeService.delete(id); // Hoặc tên hàm xóa tương ứng trong service của bạn
-            ra.addFlashAttribute("success", "Đã xóa mã ưu đãi!");
-        } catch (Exception e) {
-            ra.addFlashAttribute("error", "Không thể xóa mã ưu đãi này!");
-        }
-        return "redirect:/admin/discounts";
     }
 }
